@@ -1,0 +1,149 @@
+{
+  "name": "STL Demo 1 - Missed-call text-back",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "stl-missed-call",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "Twilio Call Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5b1c2d3e-0001-4a00-9000-stlmissedcall"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for this client (one company, one location)\nconst settings = {\n  business_name: 'Demo Heating & Air',\n  owner_email: 'owner@example.com',\n  twilio_from: '+15550000000'\n};\n\n// Twilio posts the call status as form fields\nconst call = $input.first().json.body || {};\n\nreturn [{\n  json: {\n    ...settings,\n    caller: call.From || '',\n    call_status: (call.DialCallStatus || call.CallStatus || '').toLowerCase(),\n    call_sid: call.CallSid || '',\n    received_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "a2",
+      "name": "Settings + Call Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Content-Type", "value": "text/xml" }
+            ]
+          }
+        }
+      },
+      "id": "a3",
+      "name": "Reply to Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.call_status }}",
+              "rightValue": "no-answer",
+              "operator": { "type": "string", "operation": "equals" }
+            },
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.call_status }}",
+              "rightValue": "busy",
+              "operator": { "type": "string", "operation": "equals" }
+            },
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.call_status }}",
+              "rightValue": "failed",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "a4",
+      "name": "Missed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Settings + Call Data').item.json.twilio_from }}",
+        "to": "={{ $('Settings + Call Data').item.json.caller }}",
+        "message": "=Hi, this is {{ $('Settings + Call Data').item.json.business_name }}. Sorry we missed your call! Reply with your name, address and what's going on (no heat, leak, etc.) and we'll get you booked. If it's an emergency, reply URGENT.",
+        "options": {}
+      },
+      "id": "a5",
+      "name": "Text Back Caller",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [880, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "PASTE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Calls", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $('Settings + Call Data').item.json.received_at }}",
+            "caller": "={{ $('Settings + Call Data').item.json.caller }}",
+            "call_status": "={{ $('Settings + Call Data').item.json.call_status }}",
+            "call_sid": "={{ $('Settings + Call Data').item.json.call_sid }}",
+            "action": "text-back sent"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "received_at", "displayName": "received_at", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "caller", "displayName": "caller", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "call_status", "displayName": "call_status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "call_sid", "displayName": "call_sid", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "action", "displayName": "action", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a6",
+      "name": "Log Missed Call",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1100, 200]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Settings + Call Data').item.json.owner_email }}",
+        "subject": "=Missed call from {{ $('Settings + Call Data').item.json.caller }} - text-back sent",
+        "emailType": "text",
+        "message": "=Missed call ({{ $('Settings + Call Data').item.json.call_status }}) from {{ $('Settings + Call Data').item.json.caller }} at {{ $('Settings + Call Data').item.json.received_at }}.\n\nThe caller was texted automatically. Their reply will show up in the inbox and the sheet.",
+        "options": {}
+      },
+      "id": "a7",
+      "name": "Alert Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1320, 200]
+    }
+  ],
+  "connections": {
+    "Twilio Call Status": { "main": [[{ "node": "Settings + Call Data", "type": "main", "index": 0 }]] },
+    "Settings + Call Data": { "main": [[{ "node": "Reply to Twilio", "type": "main", "index": 0 }]] },
+    "Reply to Twilio": { "main": [[{ "node": "Missed?", "type": "main", "index": 0 }]] },
+    "Missed?": { "main": [[{ "node": "Text Back Caller", "type": "main", "index": 0 }], []] },
+    "Text Back Caller": { "main": [[{ "node": "Log Missed Call", "type": "main", "index": 0 }]] },
+    "Log Missed Call": { "main": [[{ "node": "Alert Owner", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

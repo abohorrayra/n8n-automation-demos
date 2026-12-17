@@ -1,0 +1,173 @@
+{
+  "name": "STL Demo 3 - Quote follow-up that stops on reply",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] }
+      },
+      "id": "c1",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "PASTE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Quotes", "mode": "name" },
+        "options": {}
+      },
+      "id": "c2",
+      "name": "Read Quotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [220, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Follow up 2, 5 and 10 days after the quote was sent.\n// Only quotes still 'open' are chased: 'replied', 'booked' or 'lost' stop the sequence.\nconst BUSINESS = 'Demo Heating & Air';\nconst SCHEDULE_DAYS = [2, 5, 10];\nconst DAY = 24 * 60 * 60 * 1000;\nconst now = Date.now();\n\nconst out = [];\nfor (const item of $input.all()) {\n  const q = item.json;\n  if (String(q.status || '').toLowerCase() !== 'open') continue;\n  const sent = Date.parse(q.sent_at);\n  if (isNaN(sent) || !q.phone) continue;\n  const n = Number(q.followups_sent || 0);\n  if (n >= SCHEDULE_DAYS.length) continue;\n  if (now < sent + SCHEDULE_DAYS[n] * DAY) continue;\n\n  const first = String(q.customer_name || '').split(' ')[0] || 'there';\n  const texts = [\n    `Hi ${first}, just checking you got our quote for the ${q.service}. Any questions? Reply here and we'll help.`,\n    `Hi ${first}, we still have openings this week for your ${q.service}. Reply YES and we'll get you on the schedule.`,\n    `Hi ${first}, last check-in from ${BUSINESS} about your ${q.service} quote. If now isn't the right time, no problem - just reply and let us know.`\n  ];\n\n  out.push({ json: {\n    quote_id: q.quote_id,\n    phone: q.phone,\n    sms_text: texts[n],\n    followups_sent: n + 1,\n    last_followup_at: new Date().toISOString()\n  }});\n}\nreturn out;"
+      },
+      "id": "c3",
+      "name": "Pick Due Follow-ups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 200]
+    },
+    {
+      "parameters": {
+        "from": "+15550000000",
+        "to": "={{ $json.phone }}",
+        "message": "={{ $json.sms_text }}",
+        "options": {}
+      },
+      "id": "c4",
+      "name": "Send Follow-up",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [660, 200]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "PASTE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Quotes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "quote_id": "={{ $('Pick Due Follow-ups').item.json.quote_id }}",
+            "followups_sent": "={{ $('Pick Due Follow-ups').item.json.followups_sent }}",
+            "last_followup_at": "={{ $('Pick Due Follow-ups').item.json.last_followup_at }}"
+          },
+          "matchingColumns": ["quote_id"],
+          "schema": [
+            { "id": "quote_id", "displayName": "quote_id", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "followups_sent", "displayName": "followups_sent", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "last_followup_at", "displayName": "last_followup_at", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c5",
+      "name": "Update Quote Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [880, 200]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "stl-inbound-sms",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c6",
+      "name": "Customer Texts Back",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 500],
+      "webhookId": "5b1c2d3e-0003-4a00-9000-stlinboundsms"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nreturn [{ json: {\n  phone: b.From || '',\n  reply: b.Body || '',\n  replied_at: new Date().toISOString()\n}}];"
+      },
+      "id": "c7",
+      "name": "Parse Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 500]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response></Response>",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              { "name": "Content-Type", "value": "text/xml" }
+            ]
+          }
+        }
+      },
+      "id": "c8",
+      "name": "Reply to Twilio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 500]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "PASTE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Quotes", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $('Parse Reply').item.json.phone }}",
+            "status": "replied",
+            "last_reply": "={{ $('Parse Reply').item.json.reply }}"
+          },
+          "matchingColumns": ["phone"],
+          "schema": [
+            { "id": "phone", "displayName": "phone", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "status", "displayName": "status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "last_reply", "displayName": "last_reply", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c9",
+      "name": "Stop Sequence (mark replied)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [660, 500]
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@example.com",
+        "subject": "=Customer replied: {{ $('Parse Reply').item.json.phone }}",
+        "emailType": "text",
+        "message": "={{ $('Parse Reply').item.json.phone }} replied to a quote follow-up:\n\n\"{{ $('Parse Reply').item.json.reply }}\"\n\nFollow-ups for this quote have stopped.",
+        "options": {}
+      },
+      "id": "c10",
+      "name": "Alert Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [880, 500]
+    }
+  ],
+  "connections": {
+    "Every Hour": { "main": [[{ "node": "Read Quotes", "type": "main", "index": 0 }]] },
+    "Read Quotes": { "main": [[{ "node": "Pick Due Follow-ups", "type": "main", "index": 0 }]] },
+    "Pick Due Follow-ups": { "main": [[{ "node": "Send Follow-up", "type": "main", "index": 0 }]] },
+    "Send Follow-up": { "main": [[{ "node": "Update Quote Row", "type": "main", "index": 0 }]] },
+    "Customer Texts Back": { "main": [[{ "node": "Parse Reply", "type": "main", "index": 0 }]] },
+    "Parse Reply": { "main": [[{ "node": "Reply to Twilio", "type": "main", "index": 0 }]] },
+    "Reply to Twilio": { "main": [[{ "node": "Stop Sequence (mark replied)", "type": "main", "index": 0 }]] },
+    "Stop Sequence (mark replied)": { "main": [[{ "node": "Alert Owner", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}

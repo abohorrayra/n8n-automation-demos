@@ -1,0 +1,161 @@
+{
+  "name": "STL Demo 2 - Web lead: instant text + AI call-back in 60s",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "stl-new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1",
+      "name": "New Web Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "5b1c2d3e-0002-4a00-9000-stlnewlead"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for this client\nconst settings = {\n  business_name: 'Demo Heating & Air',\n  owner_email: 'owner@example.com',\n  twilio_from: '+15550000000',\n  retell_agent_id: 'PASTE_RETELL_AGENT_ID'\n};\n\nconst b = $input.first().json.body || {};\n\n// Normalise a US phone number to E.164\nfunction toE164(raw) {\n  const d = String(raw || '').replace(/\\D/g, '');\n  if (d.length === 10) return '+1' + d;\n  if (d.length === 11 && d.startsWith('1')) return '+' + d;\n  return d ? '+' + d : '';\n}\n\nconst consent = [true, 'true', 'on', 'yes', '1', 1].includes(b.consent);\n\nreturn [{\n  json: {\n    ...settings,\n    name: (b.name || '').trim(),\n    phone: toE164(b.phone),\n    email: (b.email || '').trim(),\n    service: (b.service || 'service request').trim(),\n    message: (b.message || '').trim(),\n    consent,\n    received_at: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "b2",
+      "name": "Normalise Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, received_at: $json.received_at } }}",
+        "options": {}
+      },
+      "id": "b3",
+      "name": "Reply to Website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "d1",
+              "leftValue": "={{ $('Normalise Lead').item.json.consent }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b4",
+      "name": "Consent Ticked?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "from": "={{ $('Normalise Lead').item.json.twilio_from }}",
+        "to": "={{ $('Normalise Lead').item.json.phone }}",
+        "message": "=Hi {{ $('Normalise Lead').item.json.name.split(' ')[0] || 'there' }}, thanks for contacting {{ $('Normalise Lead').item.json.business_name }} about your {{ $('Normalise Lead').item.json.service }}. Our assistant will call you in about a minute to get you scheduled.",
+        "options": {}
+      },
+      "id": "b5",
+      "name": "Instant Text",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [880, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.retellai.com/v2/create-phone-call",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from_number: $('Normalise Lead').item.json.twilio_from, to_number: $('Normalise Lead').item.json.phone, override_agent_id: $('Normalise Lead').item.json.retell_agent_id, retell_llm_dynamic_variables: { customer_name: $('Normalise Lead').item.json.name, service: $('Normalise Lead').item.json.service, notes: $('Normalise Lead').item.json.message } }) }}",
+        "options": {}
+      },
+      "id": "b6",
+      "name": "AI Call-Back (Retell)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 200],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "PASTE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $('Normalise Lead').item.json.received_at }}",
+            "name": "={{ $('Normalise Lead').item.json.name }}",
+            "phone": "={{ $('Normalise Lead').item.json.phone }}",
+            "email": "={{ $('Normalise Lead').item.json.email }}",
+            "service": "={{ $('Normalise Lead').item.json.service }}",
+            "message": "={{ $('Normalise Lead').item.json.message }}",
+            "consent": "={{ $('Normalise Lead').item.json.consent }}",
+            "action": "={{ $('Normalise Lead').item.json.consent ? 'text + AI call-back' : 'logged only (no consent)' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "received_at", "displayName": "received_at", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "name", "displayName": "name", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "phone", "displayName": "phone", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "email", "displayName": "email", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "service", "displayName": "service", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "message", "displayName": "message", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "consent", "displayName": "consent", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "action", "displayName": "action", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b7",
+      "name": "Log Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Normalise Lead').item.json.owner_email }}",
+        "subject": "=New lead: {{ $('Normalise Lead').item.json.name }} - {{ $('Normalise Lead').item.json.service }}",
+        "emailType": "text",
+        "message": "=New web lead\n\nName: {{ $('Normalise Lead').item.json.name }}\nPhone: {{ $('Normalise Lead').item.json.phone }}\nEmail: {{ $('Normalise Lead').item.json.email }}\nService: {{ $('Normalise Lead').item.json.service }}\nMessage: {{ $('Normalise Lead').item.json.message }}\n\nConsent to call: {{ $('Normalise Lead').item.json.consent ? 'yes - texted and AI call-back started' : 'no - logged only, call them yourself' }}",
+        "options": {}
+      },
+      "id": "b8",
+      "name": "Owner Summary",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1540, 300]
+    }
+  ],
+  "connections": {
+    "New Web Lead": { "main": [[{ "node": "Normalise Lead", "type": "main", "index": 0 }]] },
+    "Normalise Lead": { "main": [[{ "node": "Reply to Website", "type": "main", "index": 0 }]] },
+    "Reply to Website": { "main": [[{ "node": "Consent Ticked?", "type": "main", "index": 0 }]] },
+    "Consent Ticked?": {
+      "main": [
+        [{ "node": "Instant Text", "type": "main", "index": 0 }],
+        [{ "node": "Log Lead", "type": "main", "index": 0 }]
+      ]
+    },
+    "Instant Text": { "main": [[{ "node": "AI Call-Back (Retell)", "type": "main", "index": 0 }]] },
+    "AI Call-Back (Retell)": { "main": [[{ "node": "Log Lead", "type": "main", "index": 0 }]] },
+    "Log Lead": { "main": [[{ "node": "Owner Summary", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
